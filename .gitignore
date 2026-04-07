@@ -1,4 +1,74 @@
-# Miscellaneous
+# -------------------------
+# Secrets and Environment
+# -------------------------
+secrets.h
+.env
+.env*
+
+# -------------------------
+# Flutter / Dart Artifacts
+# -------------------------
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub/
+.pub-cache/
+.packages
+coverage/
+build/
+**/build/
+
+# Flutter platform-generated files
+**/ios/Flutter/.last_build_id
+**/ios/Flutter/Generated.xcconfig
+**/ios/Flutter/flutter_export_environment.sh
+**/ios/Flutter/ephemeral/
+**/macos/Flutter/GeneratedPluginRegistrant.swift
+**/macos/Flutter/ephemeral/
+**/linux/flutter/ephemeral/
+**/windows/flutter/ephemeral/
+**/android/local.properties
+
+# -------------------------
+# IDE / Editor
+# -------------------------
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# -------------------------
+# Arduino / ESP32 / C++ Build Outputs
+# -------------------------
+*.bin
+*.elf
+*.hex
+*.map
+*.lst
+*.eep
+*.srec
+*.a
+*.o
+*.obj
+*.d
+*.ino.cpp
+*.ino.cpp.*
+
+# PlatformIO
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# Generic build directories
+cmake-build*/
+out/
+dist/
+bin/
+obj/
+
+# -------------------------
+# OS / Misc
+# -------------------------
 *.class
 *.log
 *.pyc
@@ -12,33 +82,9 @@
 .swiftpm/
 migrate_working_dir/
 
-# IntelliJ related
-*.iml
-*.ipr
-*.iws
-.idea/
-
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
-
-# Flutter/Dart/Pub related
-**/doc/api/
-**/ios/Flutter/.last_build_id
-.dart_tool/
-.flutter-plugins-dependencies
-.pub-cache/
-.pub/
-/coverage/
-
-# Symbolication related
+# Symbolication / obfuscation
 app.*.symbols
-
-# Obfuscation related
 app.*.map.json
-
-# Android Studio will place build artifacts here
-/android/app/debug
-/android/app/profile
-/android/app/release
+temp_auto_push.bat
+temp_interactive_push.bat
+.gitignore
