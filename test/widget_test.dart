@@ -1,21 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
-import 'package:smart_rescue_app/main.dart'; // assuming your package name in pubspec is smart_rescue_app
-import 'package:smart_rescue_app/providers/robot_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:smart_rescue_app/main.dart';
 
 void main() {
-  testWidgets('Dashboard renders correctly', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider(create: (_) => RobotProvider()),
-        ],
-        child: const SmartRescueApp(),
-      ),
-    );
+  testWidgets('renders tactical command header', (WidgetTester tester) async {
+    await tester.pumpWidget(const ProviderScope(child: VoxMotionApp()));
+    await tester.pumpAndSettle();
 
-    // Verify that the title or base elements are present
-    expect(find.text('AUTO MODE'), findsOneWidget);
+    expect(find.text('VOXMOTION CMD TERM'), findsOneWidget);
   });
 }

@@ -1,0 +1,97 @@
+#include <WiFi.h>
+#include <PubSubClient.h>
+
+// --- WIFI & MQTT CONFIGURATION ---
+const char* ssid = "Somil's A35";
+const char* password = "somil@12";
+const char* mqtt_server = "broker.emqx.io";
+
+WiFiClient espClient;
+PubSubClient client(espClient);
+const char* topic_control = "smartbot/control";
+
+// --- PIN DEFINITIONS ---
+#define BTN_FWD 12
+#define BTN_BWD 32
+#define BTN_LFT 15
+#define BTN_RGT 23
+#define BTN_SCN 14  // NEW: Button for Radar Sweep
+
+String lastCmd = "stop";
+unsigned long lastMqttReconnectTime = 0;
+
+void setup_wifi() {
+  Serial.print("\nConnecting to WiFi ");
+  WiFi.begin(ssid, password);
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println("\nWiFi Connected!");
+}
+
+void setup() {
+  Serial.begin(115200);
+  
+  // Initialize buttons with internal pull-ups
+  pinMode(BTN_FWD, INPUT_PULLUP);
+  pinMode(BTN_BWD, INPUT_PULLUP);
+  pinMode(BTN_LFT, INPUT_PULLUP);
+  pinMode(BTN_RGT, INPUT_PULLUP);
+  pinMode(BTN_SCN, INPUT_PULLUP); // Init scan button
+
+  setup_wifi();
+  client.setServer(mqtt_server, 1883);
+}
+
+boolean reconnectMQTT() {
+  String clientId = "RemoteCtrl-" + String(random(0xffff), HEX);
+  if (client.connect(clientId.c_str())) {
+    Serial.println("MQTT Connected! Ready to send.");
+    return true;
+  }
+  return false;
+}
+
+void loop() {
+  // Non-blocking reconnect
+  if (!client.connected()) {
+    if (millis() - lastMqttReconnectTime > 5000) {
+      lastMqttReconnectTime = millis();
+      reconnectMQTT();
+    }
+  } else {
+    client.loop();
+  }
+
+  // Read button states (LOW means pressed)
+  bool fwd = (digitalRead(BTN_FWD) == LOW);
+  bool bwd = (digitalRead(BTN_BWD) == LOW);
+  bool lft = (digitalRead(BTN_LFT) == LOW);
+  bool rgt = (digitalRead(BTN_RGT) == LOW);
+  bool scn = (digitalRead(BTN_SCN) == LOW);
+
+  String currentCmd = "stop"; 
+
+  // Check Scan Priority
+  if (scn) currentCmd = "scan";
+  // Check combinations
+  else if (fwd && lft) currentCmd = "fwd_left";
+  else if (fwd && rgt) currentCmd = "fwd_right";
+  else if (bwd && lft) currentCmd = "bwd_left";
+  else if (bwd && rgt) currentCmd = "bwd_right";
+  // Check straight directions
+  else if (fwd) currentCmd = "forward";
+  else if (bwd) currentCmd = "back";
+  else if (lft) currentCmd = "left";
+  else if (rgt) currentCmd = "right";
+
+  // ONLY send over WiFi if the command changed
+  if (currentCmd != lastCmd && client.connected()) {
+    Serial.println("Sending: " + currentCmd);
+    client.publish(topic_control, currentCmd.c_str());
+    lastCmd = currentCmd;
+  }
+  
+  delay(50); // Small debounce timer
+}

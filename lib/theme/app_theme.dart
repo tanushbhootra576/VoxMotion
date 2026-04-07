@@ -2,61 +2,54 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppTheme {
-  static const Color backgroundDark = Color(0xFF0D0D15);
-  static const Color backgroundLight = Color(0xFF1A1A26);
-  static const Color neonBlue = Color(0xFF00F0FF);
-  static const Color neonPurple = Color(0xFFA500FF);
-  static const Color neonCyan = Color(0xFF00FFFF);
-  static const Color warningYellow = Color(0xFFFFD700);
-  static const Color dangerRed = Color(0xFFFF003C);
-  static const Color safeGreen = Color(0xFF00FF66);
+  static const Color background = Color(0xFF0F111A);
+  static const Color panel = Color(0xFF1C1F26);
+  static const Color border = Color(0xFF2A2F3A);
 
-  static final ThemeData darkTheme = ThemeData(
-    brightness: Brightness.dark,
-    scaffoldBackgroundColor: backgroundDark,
-    primaryColor: neonBlue,
-    textTheme: GoogleFonts.orbitronTextTheme(
-      ThemeData.dark().textTheme.apply(
-            bodyColor: Colors.white,
-            displayColor: Colors.white,
-          ),
-    ),
-    elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(
-        backgroundColor: backgroundDark, // dark surface
-        foregroundColor: neonBlue,
-        side: const BorderSide(color: neonBlue, width: 1.5),
-        shadowColor: neonBlue.withValues(alpha: 0.5),
-        elevation: 10,
+  static const Color textPrimary = Color(0xFFE6EAF2);
+  static const Color textSecondary = Color(0xFFA9B1C0);
+
+  static const Color safeGreen = Color(0xFF35C46B);
+  static const Color warningOrange = Color(0xFFF08C2E);
+  static const Color criticalCrimson = Color(0xFFDC143C);
+
+  static const Radius panelRadius = Radius.circular(4);
+
+  static ThemeData get darkTheme {
+    final base = ThemeData.dark(useMaterial3: true);
+    return base.copyWith(
+      scaffoldBackgroundColor: background,
+      colorScheme: base.colorScheme.copyWith(
+        surface: panel,
+        primary: safeGreen,
+        secondary: warningOrange,
+      ),
+      textTheme: GoogleFonts.robotoTextTheme(base.textTheme).apply(
+        bodyColor: textPrimary,
+        displayColor: textPrimary,
+      ),
+      appBarTheme: const AppBarTheme(backgroundColor: background, elevation: 0),
+      cardTheme: const CardThemeData(
+        color: panel,
+        margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.all(panelRadius),
+          side: BorderSide(color: border, width: 1),
         ),
       ),
-    ),
-    iconTheme: const IconThemeData(
-      color: neonBlue,
-      size: 28,
-    ),
-  );
+    );
+  }
 
-  static BoxDecoration glowDecoration({Color color = neonBlue, double radius = 16, bool isCircle = false}) {
-    return BoxDecoration(
-      color: backgroundLight,
-      borderRadius: isCircle ? null : BorderRadius.circular(radius),
-      shape: isCircle ? BoxShape.circle : BoxShape.rectangle,
-      boxShadow: [
-        BoxShadow(
-          color: color.withValues(alpha: 0.4),
-          blurRadius: 15,
-          spreadRadius: 2,
-        ),
-        BoxShadow(
-          color: color.withValues(alpha: 0.2),
-          blurRadius: 30,
-          spreadRadius: 5,
-        ),
-      ],
-      border: Border.all(color: color.withValues(alpha: 0.6), width: 1.5),
+  static TextStyle metricTextStyle({
+    required double fontSize,
+    FontWeight weight = FontWeight.w600,
+    Color color = textPrimary,
+  }) {
+    return GoogleFonts.robotoMono(
+      fontSize: fontSize,
+      fontWeight: weight,
+      color: color,
+      height: 1.0,
     );
   }
 }

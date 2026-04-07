@@ -1,443 +1,339 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../providers/robot_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../domain/hazard_calculator.dart';
+import '../models/radar_point.dart';
+import '../state/dashboard_controller.dart';
 import '../theme/app_theme.dart';
-import '../widgets/sensor_card.dart';
-import '../widgets/custom_d_pad.dart';
-import '../widgets/voice_control_panel.dart';
-import '../widgets/emergency_stop_button.dart';
-import '../widgets/radar_visualizer.dart';
-import '../widgets/map_viewer.dart';
-class DashboardScreen extends StatefulWidget {
+import '../widgets/dpad_control.dart';
+import '../widgets/panel_box.dart';
+import '../widgets/radar_painter.dart';
+import '../widgets/voice_command_button.dart';
+
+class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
 
   @override
-  State<DashboardScreen> createState() => _DashboardScreenState();
-}
-
-class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProviderStateMixin {
-  int _controlMode = 0; // 0 = Manual, 1 = Voice
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<RobotProvider>().connect();
-    });
-  }
-
-  Widget _buildTopBar(RobotProvider provider) {
-    String status = "DISCONNECTED";
-    Color statusColor = Colors.grey;
-    if (provider.connectionStatus == RobotStatus.connected) {
-      status = "CONNECTED";
-      statusColor = AppTheme.safeGreen;
-    } else if (provider.connectionStatus == RobotStatus.connecting) {
-      status = "CONNECTING...";
-      statusColor = AppTheme.warningYellow;
-    } else if (provider.connectionStatus == RobotStatus.reconnecting) {
-      status = "RECONNECTING...";
-      statusColor = AppTheme.warningYellow;
-    }
-
-    final isMobile = MediaQuery.of(context).size.width < 500;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(12),
+          child: Column(
             children: [
-              // Connection Status
-              Row(
-                children: [
-                  Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: statusColor,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(color: statusColor, blurRadius: 10, spreadRadius: 2),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(width: 6),
-                  Text(
-                    status,
-                    style: TextStyle(
-                      color: statusColor,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                ],
-              ),
-              
-              // Flashlight & Settings
-              Row(
-                children: [
-                  IconButton(
-                    iconSize: 22,
-                    // Bulletproof emoji icons for web
-                    icon: Text(provider.isFlashlightOn ? "🔦" : "💡", style: const TextStyle(fontSize: 20)),
-                    onPressed: () => provider.toggleFlashlight(),
-                  ),
-                  IconButton(
-                    iconSize: 22,
-                    icon: const Text("⚙️", style: TextStyle(fontSize: 20)),
-                    onPressed: () => _showSettingsDialog(context, provider),
-                  ),
-                ],
-              ),
+              TopStrip(),
+              SizedBox(height: 12),
+              Expanded(child: MainGrid()),
             ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              // Physics/Robot Status Indicator (Smaller for mobile)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                    color: provider.physicalState == PhysicalState.moving 
-                    ? AppTheme.neonBlue.withOpacity(0.2) 
-                    : (provider.physicalState == PhysicalState.danger ? AppTheme.dangerRed.withOpacity(0.2) : Colors.white10),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: provider.physicalState == PhysicalState.moving ? AppTheme.neonBlue : (provider.physicalState == PhysicalState.danger ? AppTheme.dangerRed : Colors.white30))
-                ),
-                child: Text(
-                    provider.physicalState.name.toUpperCase(),
-                    style: TextStyle(
-                       color: provider.physicalState == PhysicalState.moving ? AppTheme.neonBlue : (provider.physicalState == PhysicalState.danger ? AppTheme.dangerRed : Colors.white70),
-                       fontSize: 10,
-                       fontWeight: FontWeight.bold
-                    ),
-                ),
-              ),
-              
-              // Auto Mode Switch (More compact)
-              Row(
-                children: [
-                  const Text("AUTO MODE", style: TextStyle(fontSize: 10, color: Colors.white70)),
-                  const SizedBox(width: 4),
-                  Transform.scale(
-                    scale: 0.8,
-                    child: Switch(
-                      value: provider.isAutoMode,
-                      activeThumbColor: AppTheme.neonBlue,
-                      activeTrackColor: AppTheme.neonBlue.withValues(alpha: 0.3),
-                      onChanged: (val) => provider.toggleAutoMode(val),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showSettingsDialog(BuildContext context, RobotProvider provider) {
-    final numCtrl = TextEditingController(text: provider.emergencyNumber);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.backgroundDark,
-        title: const Text("Settings", style: TextStyle(color: Colors.white)),
-        content: TextField(
-          controller: numCtrl,
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(
-            labelText: "Emergency Contact / 911",
-            labelStyle: TextStyle(color: Colors.white70),
-            enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: AppTheme.neonBlue)),
           ),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("CANCEL")),
-          TextButton(
-            onPressed: () {
-              provider.emergencyNumber = numCtrl.text;
-              Navigator.pop(ctx);
-            }, 
-            child: const Text("SAVE", style: TextStyle(color: AppTheme.neonBlue))
-          )
-        ],
-      )
-    );
-  }
-
-  Widget _buildSensorGrid(RobotProvider provider) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // More aggressive breakpoint for modern phones
-        final isMobileGrid = constraints.maxWidth < 650;
-        final crossAxisCount = isMobileGrid ? 1 : 2;
-        final aspectRatio = isMobileGrid ? 3.0 : 1.2;
-
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0),
-          child: GridView.count(
-            crossAxisCount: crossAxisCount,
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 16,
-            childAspectRatio: aspectRatio,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            children: [
-              SensorCard(
-                title: "DISTANCE",
-                value: provider.distance.toStringAsFixed(1),
-                unit: "cm",
-                iconEmoji: "📡", // Bulletproof
-                statusColor: provider.distance < 15 ? AppTheme.dangerRed : AppTheme.neonBlue,
-                history: provider.distanceHistory,
-              ),
-              SensorCard(
-                title: "GAS LEVEL",
-                value: provider.gasLevel.toStringAsFixed(1),
-                unit: "%",
-                iconEmoji: "💨", // Bulletproof
-                statusColor: provider.gasLevel > 60 ? AppTheme.dangerRed : (provider.gasLevel > 30 ? AppTheme.warningYellow : AppTheme.safeGreen),
-                history: provider.gasHistory,
-              ),
-              SensorCard(
-                title: "FIRE DETECT",
-                value: provider.fireDetected ? "ALERT" : "SAFE",
-                unit: "",
-                iconEmoji: "🔥", // Bulletproof
-                statusColor: provider.fireDetected ? AppTheme.dangerRed : AppTheme.safeGreen,
-              ),
-              SensorCard(
-                title: "TEMP",
-                value: provider.temperature.toStringAsFixed(1),
-                unit: "°C",
-                iconEmoji: "🌡️", // Bulletproof
-                statusColor: provider.temperature > 50 ? AppTheme.dangerRed : AppTheme.neonBlue,
-                history: provider.tempHistory,
-              ),
-            ],
-          ),
-        );
-      }
-    );
-  }
-
-  Widget _buildControlTabs() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white12),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: GestureDetector(
-              onTap: () => setState(() => _controlMode = 0),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                decoration: BoxDecoration(
-                  color: _controlMode == 0 ? AppTheme.neonBlue.withOpacity(0.2) : Colors.transparent,
-                  borderRadius: const BorderRadius.horizontal(left: Radius.circular(12)),
-                  border: Border(
-                     bottom: BorderSide(
-                        color: _controlMode == 0 ? AppTheme.neonBlue : Colors.transparent,
-                        width: 2,
-                     )
-                  )
-                ),
-                child: const Center(
-                  child: Text("MANUAL", style: TextStyle(fontWeight: FontWeight.bold)),
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: GestureDetector(
-              onTap: () => setState(() => _controlMode = 1),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                decoration: BoxDecoration(
-                  color: _controlMode == 1 ? AppTheme.neonPurple.withValues(alpha: 0.2) : Colors.transparent,
-                  border: Border(
-                     bottom: BorderSide(
-                        color: _controlMode == 1 ? AppTheme.neonPurple : Colors.transparent,
-                        width: 2,
-                     )
-                  )
-                ),
-                child: const Center(
-                  child: Text("VOICE", style: TextStyle(fontWeight: FontWeight.bold)),
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: GestureDetector(
-              onTap: () => setState(() => _controlMode = 2),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                decoration: BoxDecoration(
-                  color: _controlMode == 2 ? AppTheme.neonCyan.withValues(alpha: 0.2) : Colors.transparent,
-                  borderRadius: const BorderRadius.horizontal(right: Radius.circular(12)),
-                  border: Border(
-                     bottom: BorderSide(
-                        color: _controlMode == 2 ? AppTheme.neonCyan : Colors.transparent,
-                        width: 2,
-                     )
-                  )
-                ),
-                child: const Center(
-                  child: Text("MAP", style: TextStyle(fontWeight: FontWeight.bold)),
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
+}
+
+class TopStrip extends ConsumerWidget {
+  const TopStrip({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final provider = context.watch<RobotProvider>();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final linkStatus = ref.watch(linkStatusProvider);
+    final ehi = ref.watch(ehiProvider);
+    final ehiColor = HazardCalculator.severityColor(ehi);
+    final online = linkStatus == LinkStatus.online;
 
-    return Scaffold(
-      body: Stack(
-        children: [
-          // Background Gradient
-          Container(
-            decoration: const BoxDecoration(
-              gradient: RadialGradient(
-                center: Alignment.topCenter,
-                radius: 1.5,
-                colors: [AppTheme.backgroundLight, AppTheme.backgroundDark],
+    return Container(
+      height: 56,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: const BoxDecoration(
+        color: AppTheme.panel,
+        borderRadius: BorderRadius.all(AppTheme.panelRadius),
+        border: Border.fromBorderSide(BorderSide(color: AppTheme.border, width: 1)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 520;
+          final title = narrow ? 'VOXMOTION' : 'VOXMOTION CMD TERM';
+          final ehiLabel = narrow ? 'EHI ${ehi.toStringAsFixed(1)}%' : 'EHI HAZARD INDEX ${ehi.toStringAsFixed(1)}%';
+          final linkLabel = narrow ? (online ? 'ON' : 'OFF') : (online ? 'LINK: ONLINE' : 'LINK: OFFLINE');
+
+          return Row(
+            children: [
+              Flexible(
+                child: Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
+                ),
               ),
-            ),
-          ),
-          SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 600),
+              SizedBox(width: narrow ? 8 : 16),
+              Expanded(
                 child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _buildTopBar(provider),
-                    
-                    // Alert Banner (Enhanced for Fire)
-                    if (provider.currentSafetyStatus != SafetyStatus.safe)
-                      Column(
-                        children: [
-                          _PulseAlertBanner(
-                            title: provider.fireDetected ? "!!! FIRE DETECTED !!!" : (provider.currentSafetyStatus == SafetyStatus.danger ? "CRITICAL DANGER DETECTED!" : "WARNING: SENSORS HIGH"),
-                            isFire: provider.fireDetected,
-                            color: provider.currentSafetyStatus == SafetyStatus.danger ? AppTheme.dangerRed : AppTheme.warningYellow,
-                          ),
-                          
-                          // Emergency Direct Actions (FIRE ONLY)
-                          if (provider.fireDetected)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                              child: Column(
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: ElevatedButton.icon(
-                                          onPressed: () => provider.callEmergency(),
-                                          icon: const Icon(Icons.phone),
-                                          label: const Text("CALL FIRE RESCUE", style: TextStyle(fontSize: 12)),
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: AppTheme.dangerRed.withValues(alpha: 0.2),
-                                            foregroundColor: Colors.white,
-                                            side: const BorderSide(color: AppTheme.dangerRed),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: ElevatedButton.icon(
-                                          onPressed: () => provider.sendCommand('STOP'),
-                                          icon: const Icon(Icons.send),
-                                          label: const Text("SEND LOCATION", style: TextStyle(fontSize: 12)),
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: AppTheme.neonBlue.withValues(alpha: 0.2),
-                                            foregroundColor: Colors.white,
-                                            side: const BorderSide(color: AppTheme.neonBlue),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  SizedBox(
-                                    width: double.infinity,
-                                    child: ElevatedButton.icon(
-                                      onPressed: () => provider.findNearbyFirefighters(),
-                                      icon: const Icon(Icons.local_fire_department),
-                                      label: const Text("FIND NEARBY FIRE STATIONS", style: TextStyle(fontSize: 12)),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: Colors.orange.withValues(alpha: 0.2),
-                                        foregroundColor: Colors.orange,
-                                        side: const BorderSide(color: Colors.orange),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-
-                    Expanded(
-                      child: SingleChildScrollView(
-                        child: Column(
-                          children: [
-                            const SizedBox(height: 16),
-                            
-                            RadarVisualizer(
-                               distance: provider.distance,
-                               statusColor: provider.distance < 15 ? AppTheme.dangerRed : AppTheme.neonCyan,
-                            ),
-                            const SizedBox(height: 20),
-                            
-                            _buildSensorGrid(provider),
-                            const SizedBox(height: 30),
-                            
-                            _buildControlTabs(),
-                            const SizedBox(height: 30),
-                            
-                            AnimatedSwitcher(
-                               duration: const Duration(milliseconds: 300),
-                               child: _controlMode == 0 
-                                   ? const CustomDPad(key: ValueKey(0)) 
-                                   : (_controlMode == 1 
-                                       ? const VoiceControlPanel(key: ValueKey(1))
-                                       : const Padding(
-                                           padding: EdgeInsets.symmetric(horizontal: 16),
-                                           child: SizedBox(height: 350, child: MapViewer(key: ValueKey(2))),
-                                         )),
-                            ),
-
-                            const SizedBox(height: 40),
-                          ],
-                        ),
-                      ),
+                    Text(
+                      ehiLabel,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.metricTextStyle(fontSize: 11, color: AppTheme.textSecondary),
                     ),
-                    
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 20),
-                      child: EmergencyStopButton(),
+                    const SizedBox(height: 6),
+                    LinearProgressIndicator(
+                      minHeight: 8,
+                      value: ehi / 100,
+                      backgroundColor: const Color(0xFF141821),
+                      valueColor: AlwaysStoppedAnimation<Color>(ehiColor),
                     ),
                   ],
                 ),
               ),
+              SizedBox(width: narrow ? 8 : 16),
+              Container(
+                width: 8,
+                height: 8,
+                color: online ? AppTheme.safeGreen : AppTheme.criticalCrimson,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                linkLabel,
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class MainGrid extends StatelessWidget {
+  const MainGrid({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.of(context).size.width;
+    final compact = width < 980;
+
+    if (compact) {
+      return const SingleChildScrollView(
+        child: Column(
+          children: [
+            TelemetryPanel(compact: true),
+            SizedBox(height: 12),
+            RadarPanel(compact: true),
+            SizedBox(height: 12),
+            TacticalControlPanel(),
+          ],
+        ),
+      );
+    }
+
+    return const Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(flex: 3, child: TelemetryPanel(compact: false)),
+        SizedBox(width: 12),
+        Expanded(flex: 5, child: RadarPanel(compact: false)),
+        SizedBox(width: 12),
+        Expanded(flex: 3, child: TacticalControlPanel()),
+      ],
+    );
+  }
+}
+
+class TelemetryPanel extends ConsumerWidget {
+  const TelemetryPanel({super.key, required this.compact});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sensors = ref.watch(sensorsProvider);
+    final gasHistory = ref.watch(gasSeriesProvider);
+
+    return PanelBox(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'TELEMETRY & ENVIRONMENT',
+            style: TextStyle(fontSize: 12, color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+          _TelemetryRow(label: 'TEMP', value: '${sensors.temp.toStringAsFixed(1)} C'),
+          _TelemetryRow(label: 'HUM', value: '${sensors.hum.toStringAsFixed(1)} %'),
+          _TelemetryRow(label: 'GAS', value: '${sensors.gas.toStringAsFixed(1)} PPM'),
+          _TelemetryRow(label: 'DIST', value: '${sensors.distance.toStringAsFixed(1)} CM'),
+          _TelemetryRow(label: 'FIRE', value: sensors.fire ? '1' : '0'),
+          const SizedBox(height: 10),
+          const CommsDiagnosticsPanel(),
+          const SizedBox(height: 12),
+          if (compact)
+            SizedBox(height: 220, child: GasChart(gasHistory: gasHistory))
+          else
+            Expanded(child: GasChart(gasHistory: gasHistory)),
+        ],
+      ),
+    );
+  }
+}
+
+class GasChart extends StatelessWidget {
+  const GasChart({super.key, required this.gasHistory});
+
+  final List<double> gasHistory;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFF141821),
+        borderRadius: BorderRadius.all(AppTheme.panelRadius),
+        border: Border.fromBorderSide(BorderSide(color: AppTheme.border, width: 1)),
+      ),
+      padding: const EdgeInsets.all(8),
+      child: LineChart(
+        LineChartData(
+          minX: 0,
+          maxX: gasHistory.isEmpty ? 1 : (gasHistory.length - 1).toDouble(),
+          minY: 0,
+          maxY: _maxY(gasHistory),
+          borderData: FlBorderData(show: false),
+          gridData: FlGridData(
+            show: true,
+            drawVerticalLine: false,
+            horizontalInterval: 50,
+            getDrawingHorizontalLine: (_) => const FlLine(color: AppTheme.border, strokeWidth: 1),
+          ),
+          titlesData: const FlTitlesData(show: false),
+          lineBarsData: [
+            LineChartBarData(
+              spots: gasHistory
+                  .asMap()
+                  .entries
+                  .map((e) => FlSpot(e.key.toDouble(), e.value))
+                  .toList(growable: false),
+              isCurved: false,
+              color: AppTheme.warningOrange,
+              barWidth: 2,
+              dotData: const FlDotData(show: false),
+              belowBarData: BarAreaData(show: false),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static double _maxY(List<double> values) {
+    if (values.isEmpty) return 300;
+    final max = values.reduce((a, b) => a > b ? a : b);
+    return max < 200 ? 200 : max + 20;
+  }
+}
+
+class _TelemetryRow extends StatelessWidget {
+  const _TelemetryRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
+          Text(value, style: AppTheme.metricTextStyle(fontSize: 13)),
+        ],
+      ),
+    );
+  }
+}
+
+class CommsDiagnosticsPanel extends ConsumerWidget {
+  const CommsDiagnosticsPanel({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sensors = ref.watch(sensorsProvider);
+    final latencyMs = ref.watch(latencyMsProvider);
+    final ttcSeconds = ref.watch(ttcSecondsProvider);
+
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: const BoxDecoration(
+        color: Color(0xFF141821),
+        borderRadius: BorderRadius.all(AppTheme.panelRadius),
+        border: Border.fromBorderSide(BorderSide(color: AppTheme.border, width: 1)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'COMMS DIAGNOSTICS',
+            style: TextStyle(fontSize: 11, color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          _TelemetryRow(label: 'UPLINK RSSI', value: _formatRssi(sensors.rssi)),
+          _TelemetryRow(label: 'PING', value: '$latencyMs ms'),
+          _TelemetryRow(label: 'TTC', value: _formatTtc(ttcSeconds)),
+        ],
+      ),
+    );
+  }
+
+  String _formatRssi(int rssi) {
+    if (rssi == 0) return 'N/A';
+    return '${rssi > 0 ? -rssi : rssi} dBm';
+  }
+
+  String _formatTtc(int? seconds) {
+    if (seconds == null) return 'N/A';
+    final min = seconds ~/ 60;
+    final sec = seconds % 60;
+    return '${min.toString().padLeft(2, '0')}m ${sec.toString().padLeft(2, '0')}s';
+  }
+}
+
+class RadarPanel extends ConsumerWidget {
+  const RadarPanel({super.key, required this.compact});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final points = ref.watch(radarPointsProvider);
+    final controller = ref.read(dashboardProvider.notifier);
+
+    return PanelBox(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'AVIATION RADAR',
+            style: TextStyle(fontSize: 12, color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+          if (compact)
+            SizedBox(height: 320, child: RadarCanvas(points: points))
+          else
+            Expanded(child: RadarCanvas(points: points)),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 44,
+            child: ElevatedButton(
+              onPressed: controller.initiateSweep,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF161922),
+                shape: const RoundedRectangleBorder(
+                  borderRadius: BorderRadius.all(AppTheme.panelRadius),
+                  side: BorderSide(color: AppTheme.border, width: 1),
+                ),
+              ),
+              child: Text('[ INITIATE SWEEP ]', style: AppTheme.metricTextStyle(fontSize: 13)),
             ),
           ),
         ],
@@ -445,70 +341,78 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
     );
   }
 }
-class _PulseAlertBanner extends StatefulWidget {
-  final String title;
-  final bool isFire;
-  final Color color;
 
-  const _PulseAlertBanner({required this.title, required this.isFire, required this.color});
+class RadarCanvas extends StatelessWidget {
+  const RadarCanvas({super.key, required this.points});
 
-  @override
-  _PulseAlertBannerState createState() => _PulseAlertBannerState();
-}
-
-class _PulseAlertBannerState extends State<_PulseAlertBanner> with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    )..repeat(reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+  final List<RadarPoint> points;
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = MediaQuery.of(context).size.width < 500;
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFF141821),
+        borderRadius: BorderRadius.all(AppTheme.panelRadius),
+        border: Border.fromBorderSide(BorderSide(color: AppTheme.border, width: 1)),
+      ),
+      child: CustomPaint(
+        painter: RadarPainter(points: points),
+        child: const SizedBox.expand(),
+      ),
+    );
+  }
+}
 
-    return FadeTransition(
-      opacity: _controller,
-      child: Container(
-        width: double.infinity,
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        padding: EdgeInsets.all(isMobile ? 8 : 12),
-        decoration: BoxDecoration(
-          color: widget.color.withValues(alpha: 0.8),
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [
-            BoxShadow(
-              color: widget.color,
-              blurRadius: 15,
-              spreadRadius: 5,
-            )
-          ],
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(widget.isFire ? "🔥" : "⚠️", style: TextStyle(fontSize: isMobile ? 22 : 28)),
-            const SizedBox(width: 8),
-            Flexible(
-               child: Text(
-                 widget.title,
-                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: isMobile ? 14 : 18),
-                 overflow: TextOverflow.ellipsis,
-               ),
+class TacticalControlPanel extends ConsumerWidget {
+  const TacticalControlPanel({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(dashboardProvider.notifier);
+    final logCount = ref.watch(blackboxCountProvider);
+
+    return PanelBox(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'TACTICAL CONTROL',
+            style: TextStyle(fontSize: 12, color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 12),
+          Center(
+            child: DPadControl(
+              onCommandDown: controller.sendControl,
+              onCommandUp: () => controller.sendControl('stop'),
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 12),
+          VoiceCommandButton(onCommand: controller.sendControl),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 44,
+            child: ElevatedButton(
+              onPressed: controller.exportLogCsv,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF161922),
+                shape: const RoundedRectangleBorder(
+                  borderRadius: BorderRadius.all(AppTheme.panelRadius),
+                  side: BorderSide(color: AppTheme.border, width: 1),
+                ),
+              ),
+              child: Text(
+                '[ EXPORT LOG (.CSV) ]',
+                style: AppTheme.metricTextStyle(fontSize: 12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'ENTRIES: $logCount',
+            textAlign: TextAlign.right,
+            style: AppTheme.metricTextStyle(fontSize: 11, color: AppTheme.textSecondary),
+          ),
+        ],
       ),
     );
   }

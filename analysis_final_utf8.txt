@@ -1,7 +1,0 @@
-﻿Analyzing Smart_Rescue_Bot--main...                             
-
-  error - The constructor being called isn't a const constructor - lib\main.dart:20:14 - const_with_non_const
-   info - Constructors for public widgets should have a named 'key' parameter - lib\main.dart:25:7 - use_key_in_widget_constructors
-warning - A value for optional parameter 'key' isn't ever given - lib\widgets\custom_d_pad.dart:35:28 - unused_element_parameter
-  error - The constructor being called isn't a const constructor - test\widget_test.dart:14:16 - const_with_non_const
-

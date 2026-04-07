@@ -1,0 +1,320 @@
+#include <WiFi.h>
+#include <PubSubClient.h>
+#include <DHT.h>
+#include <ESP32Servo.h>
+
+// ==========================================
+// CONFIGURATION
+// ==========================================
+const char* ssid = "Somil's A35";
+const char* password = "somil@12";
+const char* mqtt_server = "broker.emqx.io";
+
+WiFiClient espClient;
+PubSubClient client(espClient);
+
+const char* topic_sensors = "smartbot/sensors";
+const char* topic_control = "smartbot/control";
+const char* topic_radar   = "smartbot/radar"; // NEW: Radar Topic
+
+// ==========================================
+// PIN DEFINITIONS
+// ==========================================
+#define IN1 25
+#define IN2 26
+#define IN3 27
+#define IN4 14
+#define TRIG 5
+#define ECHO 18
+#define SERVO_PIN 4
+#define GAS_PIN 32
+#define FLAME_PIN 35 
+#define DHTPIN 21
+#define DHTTYPE DHT11
+
+// ==========================================
+// OBJECTS & GLOBALS
+// ==========================================
+Servo scanServo;
+DHT dht(DHTPIN, DHTTYPE);
+
+enum Motion { STOPPED, FORWARD, BACKWARD, LEFT, RIGHT, FWD_LEFT, FWD_RIGHT, BWD_LEFT, BWD_RIGHT };
+Motion currentMotion = STOPPED;
+
+const int SAFE_DISTANCE = 20; 
+int gasBaseline = 0; 
+const int GAS_DANGER_SPIKE = 200; 
+
+bool isEvading = false; 
+bool isParalyzed = false; 
+
+// Async Timers
+unsigned long lastDataSendTime = 0;
+unsigned long lastDHTReadTime = 0;
+unsigned long lastMqttReconnectAttempt = 0;
+unsigned long lastPingTime = 0; 
+
+long currentDistance = 400; 
+float currentTemp = 0.0, currentHum = 0.0;
+float robotLat = 0.0, robotLon = 0.0; 
+
+// ==========================================
+// MOTOR CONTROL
+// ==========================================
+void stopMotors()    { digitalWrite(IN1, LOW); digitalWrite(IN2, LOW);  digitalWrite(IN3, LOW); digitalWrite(IN4, LOW); }
+void moveForward()   { digitalWrite(IN1, LOW); digitalWrite(IN2, HIGH); digitalWrite(IN3, LOW); digitalWrite(IN4, HIGH); }
+void moveBackward()  { digitalWrite(IN1, HIGH); digitalWrite(IN2, LOW); digitalWrite(IN3, HIGH); digitalWrite(IN4, LOW); }
+void turnLeft()      { digitalWrite(IN1, LOW); digitalWrite(IN2, HIGH); digitalWrite(IN3, LOW); digitalWrite(IN4, LOW);  }
+void turnRight()     { digitalWrite(IN1, LOW); digitalWrite(IN2, LOW);  digitalWrite(IN3, LOW); digitalWrite(IN4, HIGH); }
+void driveFwdLeft()  { digitalWrite(IN1, LOW); digitalWrite(IN2, HIGH); digitalWrite(IN3, LOW); digitalWrite(IN4, LOW);  } 
+void driveFwdRight() { digitalWrite(IN1, LOW); digitalWrite(IN2, LOW);  digitalWrite(IN3, LOW); digitalWrite(IN4, HIGH); } 
+void driveBwdLeft()  { digitalWrite(IN1, HIGH); digitalWrite(IN2, LOW); digitalWrite(IN3, LOW); digitalWrite(IN4, LOW);  } 
+void driveBwdRight() { digitalWrite(IN1, LOW); digitalWrite(IN2, LOW);  digitalWrite(IN3, HIGH); digitalWrite(IN4, LOW); } 
+
+// ==========================================
+// SENSORS & RADAR
+// ==========================================
+long getDistanceFast() {
+  digitalWrite(TRIG, LOW); 
+  delayMicroseconds(2);
+  digitalWrite(TRIG, HIGH); 
+  delayMicroseconds(10);
+  digitalWrite(TRIG, LOW);
+  
+  long duration = pulseIn(ECHO, HIGH, 30000); 
+  if (duration == 0) return 400; 
+  return duration * 0.034 / 2;
+}
+
+// NEW: Spatial Radar Sweep Function
+void performRadarSweep() {
+  Serial.println("[RADAR] Initiating Spatial Sweep...");
+  for(int angle = 15; angle <= 165; angle += 15) {
+    scanServo.write(angle);
+    delay(120); 
+    long dist = getDistanceFast();
+    if (dist > 400) dist = 400;
+    int localGas = analogRead(GAS_PIN);
+    
+    // JSON Payload: Angle, Distance, Gas
+    String payload = "{\"a\":" + String(angle) + ",\"d\":" + String(dist) + ",\"g\":" + String(localGas) + "}";
+    if (client.connected()) client.publish(topic_radar, payload.c_str());
+    client.loop(); 
+  }
+  scanServo.write(90); 
+  Serial.println("[RADAR] Sweep Complete.");
+}
+
+// ==========================================
+// MQTT LOGIC
+// ==========================================
+boolean reconnectMQTT() {
+  String clientId = "RescueBot-" + String(random(0xffff), HEX);
+  if (client.connect(clientId.c_str())) {
+    Serial.println("-> MQTT Connected!");
+    client.subscribe(topic_control);
+    return true;
+  }
+  return false;
+}
+
+void mqttCallback(char* topic, byte* payload, unsigned int length) {
+  if (isEvading) return; 
+  
+  String cmd = "";
+  for (int i = 0; i < length; i++) cmd += (char)payload[i];
+  cmd.trim(); cmd.toLowerCase();
+
+  Serial.println("Received Command: " + cmd); 
+
+  if (isParalyzed && cmd != "stop") {
+    Serial.println("Command Ignored: Robot is paralyzed by a safety sensor!");
+    return;
+  }
+
+  // NEW: Handle Radar Command
+  if (cmd == "scan") {
+    stopMotors(); currentMotion = STOPPED;
+    performRadarSweep();
+    return;
+  }
+
+  if ((cmd == "forward" || cmd == "fwd_left" || cmd == "fwd_right") && currentDistance <= SAFE_DISTANCE) {
+    Serial.println("Command REJECTED: Obstacle too close! Initiating Scan...");
+    currentMotion = FORWARD; // Triggers evasion block in main loop
+    return;
+  }
+
+  if (cmd == "forward") currentMotion = FORWARD;
+  else if (cmd == "back") currentMotion = BACKWARD;
+  else if (cmd == "left") currentMotion = LEFT;
+  else if (cmd == "right") currentMotion = RIGHT;
+  else if (cmd == "fwd_left") currentMotion = FWD_LEFT;
+  else if (cmd == "fwd_right") currentMotion = FWD_RIGHT;
+  else if (cmd == "bwd_left") currentMotion = BWD_LEFT;
+  else if (cmd == "bwd_right") currentMotion = BWD_RIGHT;
+  else if (cmd == "stop") currentMotion = STOPPED;
+}
+
+// ==========================================
+// SETUP
+// ==========================================
+void setup() {
+  Serial.begin(115200);
+  delay(500);
+  Serial.println("\n--- SMART RESCUE BOT BOOTING ---");
+
+  pinMode(IN1, OUTPUT); pinMode(IN2, OUTPUT);
+  pinMode(IN3, OUTPUT); pinMode(IN4, OUTPUT);
+  pinMode(TRIG, OUTPUT); pinMode(ECHO, INPUT);
+  pinMode(GAS_PIN, INPUT);          
+  pinMode(FLAME_PIN, INPUT_PULLUP);
+
+  dht.begin();
+  stopMotors();
+
+  ESP32PWM::allocateTimer(0);
+  scanServo.setPeriodHertz(50);
+  scanServo.attach(SERVO_PIN, 500, 2400); 
+  scanServo.write(30); delay(600);
+  scanServo.write(150); delay(600);
+  scanServo.write(90); delay(600);
+
+  Serial.print("Connecting to WiFi ");
+  WiFi.begin(ssid, password);
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 8000) { 
+    delay(500); Serial.print("."); 
+  }
+  if (WiFi.status() == WL_CONNECTED) Serial.println(" Connected!");
+
+  client.setServer(mqtt_server, 1883);
+  client.setCallback(mqttCallback);
+
+  Serial.print("Calibrating Gas Sensor...");
+  long gasSum = 0;
+  for(int i=0; i<10; i++) {
+    gasSum += analogRead(GAS_PIN);
+    delay(200); Serial.print(".");
+  }
+  gasBaseline = gasSum / 10;
+  Serial.println("\nBaseline Gas: " + String(gasBaseline));
+  Serial.println("--- SYSTEM READY ---");
+}
+
+// ==========================================
+// MAIN LOOP
+// ==========================================
+void loop() {
+  if (!client.connected()) {
+    if (millis() - lastMqttReconnectAttempt > 5000) {
+      lastMqttReconnectAttempt = millis();
+      reconnectMQTT();
+    }
+  } else {
+    client.loop();
+  }
+
+  // Fast Async Ping Timer
+  if (millis() - lastPingTime > 50) {
+    currentDistance = getDistanceFast();
+    lastPingTime = millis();
+  }
+
+  int gasValue = analogRead(GAS_PIN);
+  int flameValue = digitalRead(FLAME_PIN);
+
+  // Slow Async DHT Timer
+  if (millis() - lastDHTReadTime > 2000) {
+    float t = dht.readTemperature();
+    float h = dht.readHumidity();
+    if (!isnan(t)) { currentTemp = t; currentHum = h; }
+    lastDHTReadTime = millis();
+  }
+
+  // 1. ADVANCED DANGER DIAGNOSTICS
+  isParalyzed = false;
+
+  if (flameValue == LOW) {
+    stopMotors(); currentMotion = STOPPED; isParalyzed = true;
+    if (millis() - lastDataSendTime > 1000) Serial.println("!!! PARALYZED BY FLAME SENSOR !!!");
+  } 
+  else if (currentTemp > 50.0) {
+    stopMotors(); currentMotion = STOPPED; isParalyzed = true;
+    if (millis() - lastDataSendTime > 1000) Serial.println("!!! PARALYZED BY HIGH TEMP !!!");
+  } 
+  else if (gasValue > gasBaseline + GAS_DANGER_SPIKE) {
+    stopMotors(); currentMotion = STOPPED; isParalyzed = true;
+    if (millis() - lastDataSendTime > 1000) Serial.println("!!! PARALYZED BY GAS SENSOR !!!");
+  }
+
+  // 2. TELEMETRY SYNC (Includes RSSI Upgrade)
+  if (millis() - lastDataSendTime > 1000) {
+    if (client.connected()) {
+      int rssi = WiFi.RSSI(); // Signal strength for UI
+      String payload = "{";
+      payload += "\"distance\":" + String(currentDistance) + ",";
+      payload += "\"gas\":" + String(gasValue) + ",";
+      payload += "\"fire\":" + String(flameValue == LOW ? 1 : 0) + ",";
+      payload += "\"temp\":" + String(currentTemp, 1) + ",";
+      payload += "\"hum\":" + String(currentHum, 1) + ",";
+      payload += "\"lat\":" + String(robotLat, 6) + ",";
+      payload += "\"lng\":" + String(robotLon, 6) + ",";
+      payload += "\"rssi\":" + String(rssi);
+      payload += "}";
+      client.publish(topic_sensors, payload.c_str());
+    }
+    lastDataSendTime = millis();
+  }
+
+  // 3. SMARTER AUTONOMOUS AVOIDANCE (Your original flawless logic)
+  if (!isParalyzed && currentDistance <= SAFE_DISTANCE && (currentMotion == FORWARD || currentMotion == FWD_LEFT || currentMotion == FWD_RIGHT)) {
+    isEvading = true;
+    stopMotors();
+    Serial.println(">>> OBSTACLE DETECTED! SCANNING FOR BEST PATH... <<<");
+    
+    scanServo.write(160); delay(500); 
+    long leftDist = getDistanceFast();
+    
+    scanServo.write(20);  delay(600); 
+    long rightDist = getDistanceFast();
+    
+    scanServo.write(90);  delay(400);
+
+    if (leftDist < SAFE_DISTANCE && rightDist < SAFE_DISTANCE) { 
+      Serial.println("Boxed in! Reversing...");
+      moveBackward(); delay(600); 
+      turnRight(); delay(600); 
+    } 
+    else if (leftDist > rightDist) { 
+      Serial.println("Left is clearest. Turning Left.");
+      turnLeft(); delay(450); 
+    } 
+    else { 
+      Serial.println("Right is clearest. Turning Right.");
+      turnRight(); delay(450); 
+    }
+    
+    stopMotors();
+    delay(100);
+
+    Serial.println("Path Clear. Resuming Forward!");
+    currentMotion = FORWARD; 
+    isEvading = false;
+    
+    if (client.connected()) client.publish(topic_control, "forward"); 
+  }
+
+  // 4. NORMAL MOVEMENT
+  else if (!isEvading && !isParalyzed) {
+    if (currentMotion == FORWARD) moveForward();
+    else if (currentMotion == BACKWARD) moveBackward();
+    else if (currentMotion == LEFT) turnLeft();
+    else if (currentMotion == RIGHT) turnRight();
+    else if (currentMotion == FWD_LEFT) driveFwdLeft();
+    else if (currentMotion == FWD_RIGHT) driveFwdRight();
+    else if (currentMotion == BWD_LEFT) driveBwdLeft();
+    else if (currentMotion == BWD_RIGHT) driveBwdRight();
+    else stopMotors();
+  }
+}
